@@ -91,7 +91,22 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-prereqs.ps1
 ```
 
 Linux, after installing Node.js 20.11+, npm, and `openssh-client` with your distribution's package
-manager or the [Node.js downloads](https://nodejs.org/en/download):
+manager or the [Node.js downloads](https://nodejs.org/en/download), i.e.:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl openssh-client
+
+curl -fsSL https://deb.nodesource.com/setup_24.x -o /tmp/nodesource_setup.sh
+sudo bash /tmp/nodesource_setup.sh
+sudo apt-get install -y nodejs
+
+node --version
+npm --version
+ssh -V
+```
+
+run:
 
 ```bash
 node --version
@@ -102,12 +117,16 @@ npm run build
 
 **2. Create and edit the inventory.**
 
+Windows:
+
 ```powershell
 # PowerShell
 if (-not (Test-Path .\cluster.config.local.json)) {
   Copy-Item .\cluster.config.example.json .\cluster.config.local.json
 }
 ```
+
+Linux:
 
 ```bash
 # Bash
@@ -119,6 +138,8 @@ nodes must already run Debian/Armbian with SSH and a sudo-capable account; see
 [Node setup](docs/NodeSetup.md) for the short first-boot checklist.
 
 **3. Bootstrap key authentication and passwordless sudo on each node.**
+
+Windows:
 
 ```powershell
 # Windows helper: prompts for each node's login and sudo password once
@@ -136,6 +157,8 @@ agent. See [Linux node enrollment](docs/HostSetup.md#linux-node-enrollment) for 
 the manual alternative. Linux host helpers have not yet been live-validated.
 
 **4. Install the baseline packages on the managed nodes.**
+
+Windows:
 
 ```powershell
 # Windows helper
