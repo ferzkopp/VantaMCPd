@@ -211,12 +211,33 @@ const SecuritySchema = z.object({
   extraDenyPatterns: z.array(z.string()).default([]),
 });
 
+const HttpOriginSchema = z.string().url().refine((value) => {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.origin === value;
+  } catch {
+    return false;
+  }
+}, "must be an exact http(s) origin without a path, credentials or trailing slash");
+
+const PublicUrlSchema = z.string().url().refine((value) => {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password &&
+      !url.search && !url.hash && value.endsWith("/");
+  } catch {
+    return false;
+  }
+}, "must be an http(s) URL ending in / without credentials, query or fragment");
+
 const MonitoringSchema = z.object({
   /** Record every SSH interaction to ~/.vanta/logs and keep a rolling window in memory. */
   enabled: z.boolean().default(true),
   /** Serve the dashboard. Always bound to loopback - the log contains hosts, users and commands. */
   web: z.boolean().default(true),
   port: z.number().int().min(1).max(65535).default(7420),
+  trustedOrigins: z.array(HttpOriginSchema).default([]),
+  publicUrl: PublicUrlSchema.optional(),
   logDir: z.string().default("~/.vanta/logs"),
   maxEvents: z.number().int().positive().max(100_000).default(5_000),
   /** Total budget for the log directory in MB. Oldest daily files are pruned once it is exceeded. */

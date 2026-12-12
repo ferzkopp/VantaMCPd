@@ -82,7 +82,26 @@ export function windowsSourceRunner(config: ClusterConfig): SourceRunner {
 export class SourceClient {
   private busy = false;
   private writable = new Set<string>();
+  private readonly capabilityListeners = new Set<() => void>();
   constructor(private config: ClusterConfig, private run: SourceRunner = sourceRunner(config)) {}
+
+  onCapabilitiesChanged(listener: () => void): () => void {
+    this.capabilityListeners.add(listener);
+    return () => { this.capabilityListeners.delete(listener); };
+  }
+
+  private setWritable(id: string, available: boolean): void {
+    const changed = this.writable.has(id) !== available;
+    if (available) this.writable.add(id);
+    else this.writable.delete(id);
+    if (changed) for (const listener of this.capabilityListeners) listener();
+  }
+
+  async refresh(): Promise<void> {
+    for (const source of this.config.sources ?? []) {
+      if (source.enabled && source.access === "read-write") await this.checkWritable(source.id);
+    }
+  }
 
   canExport(id: string): boolean {
     const source = (this.config.sources ?? []).find((candidate) => candidate.id === id);
@@ -90,12 +109,12 @@ export class SourceClient {
   }
 
   async checkWritable(id: string, signal?: AbortSignal) {
-    this.writable.delete(id);
+    this.setWritable(id, false);
     try {
       if (configuredSource(this.config, id).access !== "read-write") throw new SourceError("SOURCE_READ_ONLY");
       const result = await this.request(id, "check-write", {}, signal);
       if (result.writable !== true) throw new SourceError("SMB_ACCESS_FAILED");
-      this.writable.add(id);
+      this.setWritable(id, true);
       return { sourceId: id, writable: true, message: "Create, write, rename and delete verified.", guidance: [] as string[] };
     } catch (error) {
       if (signal?.aborted) throw error;
@@ -119,7 +138,7 @@ export class SourceClient {
       if (!staged.isFile() || staged.size !== metadata.bytes || staged.size > source.maxImportMb * 1024 * 1024) throw new Error("Invalid export staging size.");
       return await this.request(id, "export", { path: relative, stagePath: file, ...metadata }, signal);
     } catch (error) {
-      this.writable.delete(id);
+      this.setWritable(id, false);
       throw error;
     } finally {
       await rm(directory, { recursive: true, force: true });
@@ -145,7 +164,7 @@ export class SourceClient {
       return { sourceId: id, ok: true, message: "Authenticated encrypted SMB and directory access verified.", guidance: [] as string[] };
     } catch (error) {
       if (signal?.aborted) throw error;
-      this.writable.delete(id);
+      this.setWritable(id, false);
       const code = error instanceof SourceError ? error.code : "SMB_ACCESS_FAILED";
       return { sourceId: id, ok: false, message: code, guidance: GUIDANCE[code] ?? GUIDANCE.SMB_ACCESS_FAILED! };
     }

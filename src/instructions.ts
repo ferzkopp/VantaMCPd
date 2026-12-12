@@ -43,7 +43,8 @@ export function serverInstructions(capabilities: string, dashboardUrl?: string):
         `${capabilities}\n` +
         "When artifact-storage is installed and available, prefer it for transferring local attachments or files into " +
         "artifact-aware module workflows. For a file exposed through a local path, call cluster_upload_artifact and pass " +
-        "its immutable artifact ID to the consuming module. This streams the existing bytes through artifact_upload with " +
+        "its immutable artifact ID to the consuming module. A local path must be readable on the Vanta daemon host, " +
+        "not just a remote MCP client's machine. This streams the existing bytes through artifact_upload with " +
         "bounded chunks, integrity checks, quotas, and cleanup. If the MCP client supplies raw base64 but no path, use " +
         "cluster_list_module_tools with toolName=\"artifact_upload\" to get only that schema, then call begin, append, and commit through " +
         "cluster_call_module_tool. For pasted content, first use any client-provided attachment export, download, or " +
@@ -61,7 +62,7 @@ export function serverInstructions(capabilities: string, dashboardUrl?: string):
         "summaries by default; pass toolName to fetch one exact argument schema. Do not request every schema unless needed.\n"
       : "") +
     (dashboardUrl
-      ? `Every SSH interaction is logged and shown live on a local dashboard at ${dashboardUrl}. When the user asks ` +
+      ? `Every SSH interaction is logged and shown live on the dashboard at ${dashboardUrl}. When the user asks ` +
         "to open, view or watch the Vanta monitoring console, call cluster_monitor and then use the MCP client's " +
         "browser-opening capability with the returned URL when one is available. Do not claim the browser was opened " +
         "if the client has no such capability. cluster_list_nodes also reports whether the dashboard is actually running."

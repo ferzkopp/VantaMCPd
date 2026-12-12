@@ -1,46 +1,24 @@
 #!/usr/bin/env node
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { AuditLog, withToolParameters } from "./audit.js";
+import { AuditLog } from "./audit.js";
 import { loadConfig, loadEnvFile } from "./config.js";
 import { GPU_JOB_KIND } from "./gpu.js";
 import { discoverMissingHardware, refreshHardware } from "./hardware.js";
+import { loadHttpSettings, startHttpServer } from "./http.js";
 import { JobManager } from "./jobs/manager.js";
 import { JobRegistry } from "./jobs/registry.js";
+import { createMcpServer } from "./mcp.js";
 import { ModuleManager } from "./modules/manager.js";
-import { capabilitySummary } from "./modules/catalog.js";
+import { SourceClient } from "./sources.js";
 import { SshPool } from "./ssh.js";
-import { serverInstructions } from "./instructions.js";
-import type { ToolContext, ToolServer } from "./tools/context.js";
-import { registerExecTools } from "./tools/exec.js";
-import { registerFileTools } from "./tools/files.js";
-import { registerGpuTools } from "./tools/gpu.js";
-import { registerLogTools } from "./tools/logs.js";
-import { registerJobTools } from "./tools/jobs.js";
-import { registerModuleTools } from "./tools/modules.js";
-import { registerPackageTools } from "./tools/packages.js";
-import { registerServiceTools } from "./tools/services.js";
-import { registerStorageTools } from "./tools/storage.js";
-import { registerSourceTools } from "./tools/sources.js";
-import { registerSwapTools } from "./tools/swap.js";
-import { registerSystemTools } from "./tools/system.js";
+import type { ToolContext } from "./tools/context.js";
 import { startWebServer } from "./web.js";
-
-/** Run every tool handler inside an async context so SSH calls can be attributed to the tool that caused them. */
-function attributedRegistrar(server: McpServer): ToolServer {
-  type Register = ToolServer["registerTool"];
-  const registerTool = ((name: string, config: never, handler: (...args: unknown[]) => unknown) =>
-    server.registerTool(
-      name,
-      config,
-      ((...args: unknown[]) => withToolParameters(name, args[0], () => handler(...args))) as never,
-    )) as Register;
-  return { registerTool };
-}
 
 async function main(): Promise<void> {
   loadEnvFile(process.env.VANTA_ENV_FILE ?? ".env");
 
+  const httpSettings = loadHttpSettings();
   const config = loadConfig();
   const audit = config.monitoring.enabled
     ? new AuditLog({
@@ -72,40 +50,32 @@ async function main(): Promise<void> {
       }
     }
   });
-  const ctx: ToolContext = { config, pool, jobs, modules };
-
-  const capabilities = capabilitySummary(modules.catalog);
-  const server = new McpServer(
-    { name: "vantamcpd", version: "0.1.0" },
-    {
-      instructions: serverInstructions(
-        capabilities,
-        config.monitoring.enabled && config.monitoring.web ? `http://127.0.0.1:${config.monitoring.port}` : undefined,
-      ),
-    },
-  );
-
-  const tools = attributedRegistrar(server);
-  registerSystemTools(tools, ctx);
-  registerExecTools(tools, ctx);
-  registerLogTools(tools, ctx);
-  registerPackageTools(tools, ctx);
-  registerServiceTools(tools, ctx);
-  registerFileTools(tools, ctx);
-  registerStorageTools(tools, ctx);
-  registerSwapTools(tools, ctx);
-  registerGpuTools(tools, ctx);
-  registerJobTools(tools, ctx);
-  registerModuleTools(tools, ctx);
-  const sourceTools = registerSourceTools(tools, ctx);
+  const sources = new SourceClient(config);
+  const ctx: ToolContext = { config, pool, jobs, modules, sources };
   const web = audit && config.monitoring.web ? startWebServer(config, audit, modules, jobs) : undefined;
-  // Only advertise the dashboard once the socket is genuinely bound - it may lose a port race.
-  web?.once("listening", () => {
-    ctx.monitor = { url: `http://127.0.0.1:${config.monitoring.port}`, logDir: config.monitoring.logDir };
-  });
+  if (web) {
+    await new Promise<void>((resolve) => {
+      web.once("listening", () => {
+        const localUrl = `http://127.0.0.1:${config.monitoring.port}`;
+        ctx.monitor = { url: config.monitoring.publicUrl ?? localUrl, localUrl, logDir: config.monitoring.logDir };
+        resolve();
+      });
+      web.once("error", () => resolve());
+    });
+    web.once("close", () => { delete ctx.monitor; });
+  }
 
-  const shutdown = () => {
-    web?.close();
+  let http: Awaited<ReturnType<typeof startHttpServer>> | undefined;
+  let stdio: McpServer | undefined;
+  let shuttingDown = false;
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    await http?.close();
+    await stdio?.close();
+    const closed = new Promise<void>((resolve) => web ? web.close(() => resolve()) : resolve());
+    web?.closeAllConnections();
+    await closed;
     jobs.dispose();
     pool.disposeAll();
     process.exit(0);
@@ -113,10 +83,15 @@ async function main(): Promise<void> {
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
 
-  await server.connect(new StdioServerTransport());
+  if (httpSettings) {
+    http = await startHttpServer(httpSettings, () => createMcpServer(ctx), config.monitoring.trustedOrigins);
+  } else {
+    stdio = createMcpServer(ctx);
+    await stdio.connect(new StdioServerTransport());
+  }
   // stdout is the MCP transport - diagnostics must go to stderr only.
-  process.stderr.write(`vantamcpd ready: ${config.nodes.length} node(s) from ${config.configPath}\n`);
-  void sourceTools.refresh().catch(() => process.stderr.write("SMB export access check failed; export remains unavailable.\n"));
+  process.stderr.write(`vantamcpd ready${http ? ` (${http.url})` : ""}: ${config.nodes.length} node(s) from ${config.configPath}\n`);
+  void sources.refresh().catch(() => process.stderr.write("SMB export access check failed; export remains unavailable.\n"));
 
   // Complete discovery and module reconciliation without delaying MCP availability.
   void (async () => {

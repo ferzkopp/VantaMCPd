@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { withTool, withToolParameters, type AuditLog } from "./audit.js";
 import type { ClusterConfig } from "./config.js";
 import { nodeCapability } from "./hardware.js";
+import { isAllowedOrigin } from "./http-security.js";
 import type { JobManager } from "./jobs/manager.js";
 import { jobStatusKey } from "./jobs/types.js";
 import type { ModuleManager, NodeModuleInventory } from "./modules/manager.js";
@@ -187,9 +188,8 @@ export function startWebServer(config: ClusterConfig, audit: AuditLog, modules: 
       return;
     }
 
-    // Same-origin only: a page on another site must not be able to read the log via the browser.
     const origin = req.headers.origin;
-    if (origin && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) {
+    if (!isAllowedOrigin(origin, config.monitoring.trustedOrigins)) {
       res.writeHead(403).end("forbidden origin");
       return;
     }

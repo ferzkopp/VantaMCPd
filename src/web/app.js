@@ -341,7 +341,7 @@ import { formatDuration, formatRelativeTime, formatUtcTimestamp } from "./time.j
   }
 
   function loadJobs() {
-    fetch("/api/jobs")
+    fetch("api/jobs")
       .then((response) => response.json())
       .then((data) => {
         (data.jobs || []).forEach((job) => addOption(moduleSel, knownModules, job.moduleId || "core"));
@@ -377,7 +377,7 @@ import { formatDuration, formatRelativeTime, formatUtcTimestamp } from "./time.j
     if (qEl.value.trim()) p.set("q", qEl.value.trim());
     p.set("includeEngine", String(pollingToggle.checked));
 
-    fetch("/api/events?" + p)
+    fetch("api/events?" + p)
       .then((r) => r.json())
       .then((d) => {
         logFileUrl = d.logFileUrl;
@@ -399,7 +399,7 @@ import { formatDuration, formatRelativeTime, formatUtcTimestamp } from "./time.j
   }
 
   function summary() {
-    fetch("/api/summary")
+    fetch("api/summary")
       .then((r) => r.json())
       .then((d) => {
         clusterCountEl.textContent = num.format(d.configured.length) + (d.configured.length === 1 ? " node" : " nodes");
@@ -749,7 +749,7 @@ import { formatDuration, formatRelativeTime, formatUtcTimestamp } from "./time.j
   document.querySelector("#summary tbody").addEventListener("click", (ev) => {
     const tr = ev.target.closest("tr[data-node]");
     if (!tr) return;
-    fetch("/api/node?name=" + encodeURIComponent(tr.getAttribute("data-node")))
+    fetch("api/node?name=" + encodeURIComponent(tr.getAttribute("data-node")))
       .then((r) => r.json())
       .then((n) => {
         if (n.error) return;
@@ -771,7 +771,7 @@ import { formatDuration, formatRelativeTime, formatUtcTimestamp } from "./time.j
     loading.textContent = "loading module API…";
     dlgBody.appendChild(loading);
     dlg.showModal();
-    fetch("/api/module?id=" + encodeURIComponent(tr.dataset.module))
+    fetch("api/module?id=" + encodeURIComponent(tr.dataset.module))
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "could not load module API");
@@ -791,7 +791,7 @@ import { formatDuration, formatRelativeTime, formatUtcTimestamp } from "./time.j
     if (ev.target === dlg) dlg.close();
   });
 
-  const es = new EventSource("/api/stream");
+  const es = new EventSource("api/stream");
   es.onopen = () => {
     dot.className = "dot on";
     state.textContent = "live";

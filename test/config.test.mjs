@@ -24,6 +24,26 @@ const storage = {
   nfs: { enabled: true, network: "10.0.0.0/24" },
 };
 
+test("monitoring accepts exact trusted origins and a prefix-safe public URL", () => {
+  withConfig([{ name: "test", host: "192.0.2.1" }], (file) => {
+    assert.deepEqual(loadConfig(file).monitoring.trustedOrigins, []);
+    assert.equal(loadConfig(file).monitoring.publicUrl, undefined);
+    const save = (monitoring) => writeFileSync(file, JSON.stringify({ nodes: [{ name: "test", host: "192.0.2.1" }], monitoring }));
+    const origin = "http://gateway.tailnet.ts.net:8000";
+    save({ trustedOrigins: [origin, "https://example.com"], publicUrl: `${origin}/vanta/` });
+    assert.equal(loadConfig(file).monitoring.publicUrl, `${origin}/vanta/`);
+    assert.deepEqual(loadConfig(file).monitoring.trustedOrigins, [origin, "https://example.com"]);
+    for (const invalid of ["null", "file:///tmp/", "https://example.com/", "https://user:pass@example.com", "https://example.com/path", "not a URL"]) {
+      save({ trustedOrigins: [invalid] });
+      assert.throws(() => loadConfig(file), /Invalid cluster config/);
+    }
+    for (const invalid of ["ftp://example.com/", "https://example.com/vanta", "https://user:pass@example.com/", "https://example.com/?q=/", "https://example.com/#/"]) {
+      save({ publicUrl: invalid });
+      assert.throws(() => loadConfig(file), /Invalid cluster config/);
+    }
+  });
+});
+
 test("SMB sources default safely and reject credentials, unsafe roots and duplicate IDs", () => {
   withConfig([{ name: "a", host: "10.0.0.1", role: "worker" }], (file) => {
     assert.deepEqual(loadConfig(file).sources, []);

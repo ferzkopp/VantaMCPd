@@ -6,7 +6,7 @@ import { errorText, json } from "../format.js";
 import { SourceClient } from "../sources.js";
 import type { ToolContext, ToolServer } from "./context.js";
 
-export function registerSourceTools(server: ToolServer, ctx: ToolContext, client = new SourceClient(ctx.config)) {
+export function registerSourceTools(server: ToolServer, ctx: ToolContext, client = ctx.sources ?? new SourceClient(ctx.config)) {
   const sourceId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).describe("Configured source ID from cluster_list_sources; not a node name or share path.");
   const sourcePath = z.string().max(1024).describe("Slash-separated path relative to the configured source root; never a UNC, absolute or local path. No traversal or wildcards.");
   const relativePath = sourcePath.default("").describe("Directory relative to the configured source root; omit or use an empty string for the root. No absolute paths, traversal or wildcards.");
@@ -110,10 +110,7 @@ export function registerSourceTools(server: ToolServer, ctx: ToolContext, client
       }, extra.signal), { maxFiles, maxTotalMb }, extra.signal));
     } catch (error) { return errorText(error); }
   });
-  return { refresh: async () => {
-    for (const source of ctx.config.sources ?? []) {
-      if (source.enabled && source.access === "read-write") await client.checkWritable(source.id);
-    }
-    syncExport();
-  } };
+  const unsubscribe = client.onCapabilitiesChanged(syncExport);
+  syncExport();
+  return { refresh: () => client.refresh(), dispose: unsubscribe };
 }

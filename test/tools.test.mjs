@@ -239,6 +239,7 @@ test("agent instructions prefer artifact uploads over SFTP staging", () => {
   const instructions = serverInstructions("- artifact-storage: upload files");
   assert.match(instructions, /prefer it for transferring local attachments or files/);
   assert.match(instructions, /call cluster_upload_artifact/);
+  assert.match(instructions, /local path must be readable on the Vanta daemon host, not just a remote MCP client's machine/);
   assert.match(instructions, /streams the existing bytes through artifact_upload/);
   assert.match(instructions, /toolName="artifact_upload" to get only that schema/);
   assert.match(instructions, /supplies raw base64 but no path/);
@@ -483,6 +484,43 @@ test("export is dynamically exposed only for verified writable sources and withd
   assert.equal(denied.isError, true);
   assert.equal(tools.has("cluster_export_source"), false);
   assert.equal(client.canExport("images"), false);
+});
+
+test("source capability changes update all sessions and detach closed registrations", async () => {
+  const { ctx } = buildContext();
+  ctx.config.sources = [{ id: "images", type: "smb", server: "192.0.2.2", share: "test", root: "", enabled: true,
+    credentialRef: "test", access: "read-write", maxImportMb: 1 }];
+  ctx.config.artifacts = { enabled: true };
+  let writable = true;
+  let probes = 0;
+  ctx.sources = new SourceClient(ctx.config, async () => { probes += 1; return { writable }; });
+  const register = () => {
+    const tools = new Map();
+    const controller = registerSourceTools({ registerTool(name, config, handler) {
+      tools.set(name, { config, handler });
+      return { remove: () => tools.delete(name) };
+    } }, ctx);
+    return { tools, controller };
+  };
+  const first = register();
+  const second = register();
+  await ctx.sources.refresh();
+  assert.equal(probes, 1);
+  assert.equal(first.tools.has("cluster_export_source"), true);
+  assert.equal(second.tools.has("cluster_export_source"), true);
+  first.controller.dispose();
+  writable = false;
+  await ctx.sources.checkWritable("images");
+  assert.equal(first.tools.has("cluster_export_source"), true);
+  assert.equal(second.tools.has("cluster_export_source"), false);
+  const third = register();
+  assert.equal(third.tools.has("cluster_export_source"), false);
+  writable = true;
+  await ctx.sources.checkWritable("images");
+  assert.equal(second.tools.has("cluster_export_source"), true);
+  assert.equal(third.tools.has("cluster_export_source"), true);
+  second.controller.dispose();
+  third.controller.dispose();
 });
 
 test("input schemas reject malformed arguments before a handler runs", () => {

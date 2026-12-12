@@ -20,19 +20,22 @@ function runPython(file, args = [], extraEnv = {}) {
 }
 
 test("Image Processing validates schemas, adapters, worker, sandbox, and broker", () => {
-  for (const [file, args] of [
-    ["schemas.py", []],
-    ["artifact_io.py", []],
-    ["processing.py", []],
-    ["worker.py", ["--self-test"]],
-    ["sandbox.py", []],
-    ["service.py", ["--self-test"]],
-    ["server.py", ["--self-test"]],
-  ]) {
-    const result = runPython(file, args);
-    assert.equal(result.status, 0, result.stderr || result.error?.message);
-    assert.equal(result.stderr, "");
-  }
+  const directory = mkdtempSync(path.join(tmpdir(), "vanta-image-self-test-"));
+  try {
+    for (const [file, args] of [
+      ["schemas.py", []],
+      ["artifact_io.py", []],
+      ["processing.py", []],
+      ["worker.py", ["--self-test"]],
+      ["sandbox.py", []],
+      ["service.py", ["--self-test"]],
+      ["server.py", ["--self-test"]],
+    ]) {
+      const result = runPython(file, args, { VANTA_IMAGE_STATE_DIR: directory });
+      assert.equal(result.status, 0, result.stderr || result.error?.message);
+      assert.equal(result.stderr, "");
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("Image Processing advertises its manifest version", () => {

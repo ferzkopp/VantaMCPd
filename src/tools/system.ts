@@ -60,13 +60,14 @@ export function registerSystemTools(server: ToolServer, ctx: ToolContext): void 
     {
       title: "Open the Vanta monitoring console",
       description:
-        "Return the live local Vanta monitoring-console URL and its current state. Call this when the user asks to open, view, watch, or inspect the Vanta dashboard, then use the MCP client's browser-opening capability if it has one. The daemon only returns the verified loopback URL; it never launches a GUI process itself.",
+        "Return the live Vanta monitoring-console URL and its current state. Call this when the user asks to open, view, watch, or inspect the Vanta dashboard, then use the MCP client's browser-opening capability if it has one. The daemon verifies its loopback listener before returning the configured public URL or local URL; it never launches a GUI process itself.",
       inputSchema: {},
     },
     async () => {
       const monitoring = ctx.config.monitoring;
       if (ctx.monitor) {
         return {
+          structuredContent: { running: true, url: ctx.monitor.url, localDashboard: ctx.monitor.localUrl ?? ctx.monitor.url },
           content: [{
             type: "text" as const,
             text:
@@ -113,10 +114,11 @@ export function registerSystemTools(server: ToolServer, ctx: ToolContext): void 
         monitoring: {
           logging: m.enabled,
           dashboard: ctx.monitor?.url,
+          localDashboard: ctx.monitor ? ctx.monitor.localUrl ?? ctx.monitor.url : undefined,
           running: ctx.monitor !== undefined,
           logDir: m.enabled ? m.logDir : undefined,
           detail: ctx.monitor
-            ? "Live view of every SSH interaction: per-node totals, tail-following log, filters by node/status/text. Localhost only."
+            ? "Live view of every SSH interaction: per-node totals, tail-following log, filters by node/status/text. Listener bound to loopback."
             : m.enabled && m.web
               ? "Dashboard did not start - check the daemon's stderr (port already in use, or dist/web assets missing)."
               : "Dashboard disabled in the inventory's monitoring section.",
