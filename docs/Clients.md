@@ -71,14 +71,14 @@ See [Origin behavior](Reference.md#proxy-origins) for browser observations and e
 
 For VS Code, configure the remote endpoint instead of launching a stdio process:
 
-The shipped [.vscode/mcp.json](../.vscode/mcp.json) includes a `vanta-http-example` entry that prompts
-for the gateway hostname and a masked key. Start that entry for HTTP, or `vanta` for stdio, not both
+The shipped [.vscode/mcp.json](../.vscode/mcp.json) includes a `vanta-http` entry that prompts
+for the gateway hostname and a masked key. Start that entry for HTTP, or `vanta-local` for stdio, not both
 against the same dashboard port. The equivalent standalone HTTP configuration is:
 
 ```json
 {
   "servers": {
-    "vanta": {
+    "vanta-http": {
       "type": "http",
       "url": "http://<host>.<tailnet>.ts.net:8000/mcp",
       "headers": {
@@ -117,7 +117,7 @@ The repository ships [.vscode/mcp.json](../.vscode/mcp.json):
 ```json
 {
   "servers": {
-    "vanta": {
+    "vanta-local": {
       "type": "stdio",
       "command": "node",
       "args": ["${workspaceFolder}/dist/index.js"],
@@ -130,7 +130,7 @@ The repository ships [.vscode/mcp.json](../.vscode/mcp.json):
 }
 ```
 
-Run **MCP: List Servers**, select `vanta`, then choose **Start** or **Restart**. The configuration works
+Run **MCP: List Servers**, select `vanta-local`, then choose **Start** or **Restart**. The configuration works
 when VS Code itself runs on Windows or Linux. If VS Code is attached to a remote environment, place the
 configuration where VS Code launches the server on the Vanta host and ensure that environment can reach
 the managed nodes.

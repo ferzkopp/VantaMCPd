@@ -1,6 +1,6 @@
 {
   "servers": {
-    "vanta": {
+    "vanta-local": {
       "type": "stdio",
       "command": "node",
       "args": ["${workspaceFolder}/dist/index.js"],
@@ -9,7 +9,7 @@
         "VANTA_ENV_FILE": "${workspaceFolder}/.env"
       }
     },
-    "vanta-http-example": {
+    "vanta-http": {
       "type": "http",
       "url": "http://${input:vanta-host}:8000/mcp",
       "headers": {
