@@ -8,7 +8,27 @@
         "VANTA_CONFIG": "${workspaceFolder}/cluster.config.local.json",
         "VANTA_ENV_FILE": "${workspaceFolder}/.env"
       }
+    },
+    "vanta-http-example": {
+      "type": "http",
+      "url": "http://${input:vanta-host}:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:vanta-key}"
+      }
     }
-  }
+  },
+  "inputs": [
+    {
+      "id": "vanta-host",
+      "type": "promptString",
+      "description": "Vanta gateway hostname, for example host.tailnet.ts.net"
+    },
+    {
+      "id": "vanta-key",
+      "type": "promptString",
+      "description": "Vanta gateway key",
+      "password": true
+    }
+  ]
 }
 

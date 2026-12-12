@@ -34,6 +34,10 @@ usually the same machine, but they are different roles in the architecture. See
 [Host setup](docs/HostSetup.md), [Node setup](docs/NodeSetup.md), and
 [MCP client integration](docs/Clients.md) for the currently supported combinations.
 
+For remote or simultaneous clients, run [one authenticated HTTP daemon behind your gateway](docs/Clients.md#remote-http-behind-an-authenticating-reverse-proxy).
+Stdio remains the default. The dashboard can also run behind a `/vanta/` prefix; see the
+[systemd and writable-path contract](docs/Reference.md#linux-daemon-hardening).
+
 ## Modules
 
 Modules extend managed nodes with MCP tools for useful workloads. VantaMCPd checks each module's
@@ -57,7 +61,7 @@ policies, and live installation state. See [Node modules](docs/Modules.md) for a
 
 ## Test coverage
 
-`npm test` builds the project and runs 184 automated tests covering schemas, security boundaries,
+`npm test` builds the project and runs 232 automated tests covering schemas, security boundaries,
 artifact integrity, module packaging and lifecycle, SSH/MCP transport, jobs, routing, and the monitoring
 dashboard. The current end-to-end matrix also calls every installed module through its public MCP API,
 one operation and explicit node at a time; internal module self-tests are not counted as integration coverage.
@@ -144,7 +148,7 @@ automatically. See the [script reference](scripts/README.md) and
 
 **5. Register VantaMCPd with the agent.**
 
-Every client launches the same local stdio process:
+In the default stdio mode, clients launch the same local process:
 
 ```text
 command: node

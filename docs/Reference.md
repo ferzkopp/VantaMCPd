@@ -475,6 +475,7 @@ it through a client-provided browser capability:
 "monitoring": {
   "logging": true,
   "dashboard": "http://127.0.0.1:7420",   // absent when it is not serving
+  "localDashboard": "http://127.0.0.1:7420", // remains local when dashboard uses publicUrl
   "running": true,
   "logDir": "~/.vanta/logs",
   "detail": "Live view of every SSH interaction: ..."
@@ -484,6 +485,12 @@ it through a client-provided browser capability:
 `running` is set from the socket's `listening` event rather than from configuration, so a dashboard that
 lost a port race reports `running: false` with a `detail` explaining where to look — the agent will not
 send you to a URL that is not answering.
+
+When `monitoring.publicUrl` is set, the instructions, `cluster_monitor` and `monitoring.dashboard`
+advertise that URL only after the loopback listener binds successfully. `cluster_monitor` also returns
+`structuredContent.localDashboard`; `cluster_list_nodes` returns `monitoring.localDashboard`. Neither
+URL is returned if the listener failed to start, and live tool responses stop advertising them when it
+closes. This verifies the daemon listener, not the proxy's reachability or authentication service.
 
 ### Dashboard assets
 
@@ -506,9 +513,10 @@ Serving the script and stylesheet as separate resources is what allows the Conte
 
 ### HTTP API
 
-Bound to `127.0.0.1` only, with no authentication — loopback *is* the boundary. Requests carrying a
-non-localhost `Origin` are rejected with 403 so a page on another site cannot read the log through your
-browser, and only `GET` is accepted.
+Bound to `127.0.0.1` only, with no application authentication. Keep the Host check: the proxy must
+rewrite it to the upstream loopback authority. Requests with an Origin must match a loopback HTTP(S)
+origin or `monitoring.trustedOrigins`; foreign origins receive 403. Only `GET` is accepted. Remote
+dashboard access requires an authenticating proxy and network allowlist, not just a public URL setting.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -526,6 +534,8 @@ browser, and only `GET` is accepted.
   "enabled": true,      // record interactions at all
   "web": true,          // serve the dashboard
   "port": 7420,
+  "trustedOrigins": [], // exact serialized http(s) origins; no path or trailing slash
+  "publicUrl": "http://gateway.example-tailnet.ts.net:8000/vanta/", // optional; must end in /
   "logDir": "~/.vanta/logs",
   "maxEvents": 5000,    // in-memory window the dashboard reads
   "maxLogMb": 64,       // size budget for logDir; oldest days pruned first
@@ -535,6 +545,30 @@ browser, and only `GET` is accepted.
 
 Set `"enabled": false` to turn the whole thing off, or `"web": false` to keep the file log without the
 HTTP server.
+
+### Proxy Origins
+
+All dashboard asset, fetch and EventSource URLs are relative, including the `./time.js` import. The
+same build works at `/` and behind a `/vanta/` prefix stripped by the proxy. The CSP is unchanged.
+`monitoring.trustedOrigins` defaults to `[]` and applies to **both** the dashboard and MCP listener.
+Entries must be exact serialized `http(s)://host[:port]` origins: lowercase canonical host/scheme,
+no credentials, path, query, fragment or trailing slash; omit default ports. `monitoring.publicUrl`
+is an optional HTTP(S) URL ending in `/`, without credentials, query or fragment. It does not alter
+binding, grant access, or implicitly add a trusted origin.
+
+Chromium 150 was checked through the prefix-stripping test proxy: same-origin `fetch` GETs to
+`api/summary` and `EventSource` GETs to `api/stream` **did not send Origin**. Firefox is expected to do
+the same under the Fetch algorithm, but live Firefox verification on this host was blocked by missing
+browser shared libraries. Both downloaded browser engines could not launch locally; the Chromium
+observation used the VS Code integrated browser. This is a remaining validation gap, not an observed
+Firefox result.
+
+The [Fetch standard, "append a request Origin header"](https://fetch.spec.whatwg.org/#append-a-request-origin-header)
+adds Origin when response tainting is `cors` (also for WebSocket/WebTransport), or otherwise when the
+method is neither GET nor HEAD. Same-origin GET response tainting is normally `basic`, even when the
+request mode is `cors`, so neither rule requires Origin. Vanta therefore accepts its absence, but
+checks an Origin whenever one is supplied. This is not a CORS grant: no cross-origin read access or
+preflight support is added. Do not require Origin at forwardAuth for all dashboard GET requests.
 
 Durable jobs have a separate top-level configuration block:
 
@@ -560,6 +594,20 @@ daemon serializes submissions per node, which keeps the limit exact when calls a
 
 ## Security model
 
+- **Opt-in loopback MCP HTTP.** `VANTA_HTTP` enables a stateful Streamable HTTP endpoint at `/mcp`;
+  otherwise stdio remains the default. A mandatory private token file supplies a bearer token, read
+  once at startup and compared using `crypto.timingSafeEqual` over SHA-256 digests. Missing/incorrect
+  bearer credentials receive `401` with `WWW-Authenticate: Bearer realm="vanta"`. Host and Origin
+  checks protect the loopback listeners against rebinding and unwanted browser origins. Request
+  bodies are bounded to 4 MiB and sessions to 16, expiring after 30 minutes idle.
+- **Proxy access control.** Remote HTTP requires both a Tailscale-only IP allowlist and forwardAuth
+  on `/mcp` and `/vanta/`. The proxy rewrites Host; only the dashboard prefix is stripped. Never
+  publish the loopback ports directly. Loopback dashboard access is still trusted on the host.
+- **HTTP token authority.** Possession of the token grants the same capabilities as the cluster SSH
+  key, normally root on every node, as well as file access under the daemon's host identity. Sessions
+  share one context and do not isolate users or implement per-tool permissions. Keep the token out
+  of logs, URLs, source control and browser storage; rotate it by replacing the private file and
+  restarting the daemon. Review existing dependency advisories before exposing a deployment.
 - **Key-only SSH auth.** An ed25519 key dedicated to this cluster; password auth is only a fallback via
   `VANTA_SSH_PASSWORD`.
 - **Host-key TOFU.** Fingerprints are pinned in `~/.vanta/known_hosts.json` on first connect; a later
@@ -730,6 +778,8 @@ guaranteed before computation begins.
     "enabled": true,            // record every SSH interaction
     "web": true,                // serve the dashboard on 127.0.0.1 (loopback only, always)
     "port": 7420,
+    "trustedOrigins": [],       // optional exact http(s) origins accepted by dashboard and MCP
+    "publicUrl": "http://gateway.example-tailnet.ts.net:8000/vanta/", // optional; ends in /
     "logDir": "~/.vanta/logs",
     "maxEvents": 5000,
     "maxLogMb": 64,
@@ -793,7 +843,169 @@ The daemon reads configuration and the local module catalog once at startup. Aft
 defaults or updating module packages, run `npm run build` when source changed and restart the MCP server.
 
 Environment variables (see [.env.example](../.env.example)): `VANTA_CONFIG`, `VANTA_ENV_FILE`,
-`VANTA_KNOWN_HOSTS`, `VANTA_KEY_PASSPHRASE`, `VANTA_SSH_PASSWORD`, `VANTA_SUDO_PASSWORD`.
+`VANTA_KNOWN_HOSTS`, `VANTA_KEY_PASSPHRASE`, `VANTA_SSH_PASSWORD`, `VANTA_SUDO_PASSWORD`,
+`VANTA_HTTP`, `VANTA_HTTP_TOKEN_FILE`. HTTP mode accepts only `127.0.0.1:PORT`, `localhost:PORT`
+(bound to IPv4 loopback), `[::1]:PORT` or `::1:PORT`, ports 1-65535. Non-loopback hosts, missing,
+empty, non-regular or group/other-accessible token files fail startup before daemon state is created.
+Token-file modes `0600` and `0400` are accepted. Environment values take precedence over `.env`.
+
+## Linux Daemon Hardening
+
+Build before starting the service; `ExecStart` runs Node directly, not npm or a build/watch command.
+Run one daemon as the normal identity owning the inventory, token, SSH key and approved mounted shares.
+Example layout (replace `vanta` and paths with the actual account and checkout):
+
+```ini
+[Service]
+Type=simple
+User=vanta
+Environment=HOME=/home/vanta
+Environment=VANTA_CONFIG=/home/vanta/.config/vanta/cluster.config.json
+Environment=VANTA_ENV_FILE=/home/vanta/.config/vanta/daemon.env
+Environment=VANTA_HTTP=127.0.0.1:8092
+Environment=VANTA_HTTP_TOKEN_FILE=/home/vanta/.config/vanta/http-token
+Environment=TMPDIR=/run/vantamcpd
+WorkingDirectory=/srv/VantaMCPd
+ExecStart=/usr/bin/node /srv/VantaMCPd/dist/index.js
+RuntimeDirectory=vantamcpd
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ReadWritePaths=/home/vanta/.config/vanta /home/vanta/.vanta /home/vanta/vanta-downloads /run/vantamcpd
+Restart=on-failure
+KillSignal=SIGTERM
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+```
+
+Provision those directories and the token before starting. Keep the checkout, `dist`, `modules`, SSH
+private key and optional environment file readable. The inventory is **not** in the read-only checkout
+in this example because hardware refresh atomically replaces it. No daemon HTTP diagnostics go to
+stdout. A changed inventory, catalog, token, Origin list or public URL requires a daemon restart.
+
+### Host Write Paths
+
+These are all host-side writes in Linux HTTP mode; paths are configuration- or argument-dependent:
+
+| Writable Path | Operations And Reason |
+| --- | --- |
+| Directory containing `VANTA_CONFIG` | Hardware and GPU refresh update the inventory through `.<inventory-name>.<pid>.tmp` plus rename; allow the **directory**, not just the inventory file |
+| Parent directory of `VANTA_KNOWN_HOSTS`, default `~/.vanta` | Creates the directory and writes `known_hosts.json` on first SSH host-key pinning |
+| `monitoring.logDir`, default `~/.vanta/logs` | Creates the directory, appends `vanta-YYYY-MM-DD.jsonl`, and deletes old daily logs under the retention budget |
+| Explicit `cluster_download.localPath` destinations | SFTP `fastGet` creates/truncates the requested local file; its parent must already exist. Relative paths resolve against `WorkingDirectory`; `~` uses HOME. Grant a dedicated downloads directory instead of making the checkout writable |
+| `os.tmpdir()`, normally `/tmp`, or the configured `TMPDIR` | Creates and removes private `vanta-source-*` and `vanta-export-*` directories containing staged `content` during SMB/artifact imports and exports. `PrivateTmp=yes` is suitable; the example redirects these to the service runtime directory |
+| Approved read-write SMB source roots (`mountPath` plus `root`) | Startup/write probes and exports create `.vanta-check-write-*`, `.vanta-export-*`, `.vanta-probe-*` files, hard-link publication, then exact temporary cleanup; successful exports retain the new destination file. Add each approved root to `ReadWritePaths=` only when write access is intended |
+
+Read-only source browsing needs no writable source root. SFTP uploads and artifact uploads read host
+files; they do not create an additional host-side cache. Module packages/assets and the HTTP token
+are read-only at runtime. There is no local HTTP session store or local job-state file. Durable job
+state/logs are on **managed nodes**, under `/var/lib/vantamcpd/jobs`; job runners under
+`/opt/vantamcpd/job-runner` and module staging/installation are also remote. They do not belong in the
+host service's `ReadWritePaths=`. Journald manages stdout/stderr storage outside this process.
+
+The allowlist is an OS permission boundary, not a way to make arbitrary local file operations work:
+downloads outside it should fail. Host read permissions remain powerful because authenticated MCP
+clients may request local-file uploads. Do not give the service root or a broadly writable HOME.
+
+Linux SMB access uses direct filesystem APIs against an **administrator-mounted**, encrypted CIFS
+share (`vers=3.1.1,seal`), validated through `/proc/self/mountinfo`. An administrator normally needs
+`cifs-utils`/`mount.cifs` and host mount privileges, usually sudo, to provision it **outside** this
+service. Vanta itself neither mounts shares, invokes `smbclient`/sudo on the host nor reads mount
+credentials; `NoNewPrivileges=yes` is compatible. Ensure the mounted share is visible inside the
+service's mount namespace and supports the required hard-link/no-overwrite publication operation.
+`ReadWritePaths=` cannot make a server-side or mount-level read-only share writable.
+
+### Safe Gateway Check
+
+Use a temporary HOME, inventory, known-hosts store and log directory; disable both
+`defaults.autoDiscoverHardware` and `defaults.autoUpdateModules`, give it a missing temporary SSH key,
+and use only `192.0.2.x` TEST-NET nodes. Do not use the real inventory, `~/.vanta` or `~/.ssh`.
+Bind MCP to `127.0.0.1:18092` and set `monitoring.port` to `17420`. The automated
+`node --test test/http.test.mjs` fixture does this with dynamically allocated non-default ports and
+an in-process authenticated prefix-stripping proxy. No Traefik installation is required for it.
+
+For a running throwaway daemon, with `TOKEN_FILE` pointing to its `0600` temporary token:
+
+```bash
+MCP_URL=http://127.0.0.1:18092/mcp
+HEADERS=$(mktemp)
+curl -sS -N -D "$HEADERS" "$MCP_URL" \
+  -H "Authorization: Bearer $(cat "$TOKEN_FILE")" \
+  -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' \
+  --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl-check","version":"1"}}}'
+SESSION_ID=$(awk 'tolower($1)=="mcp-session-id:" {gsub("\r","",$2); print $2}' "$HEADERS")
+curl -sS -N "$MCP_URL" -H "Authorization: Bearer $(cat "$TOKEN_FILE")" \
+  -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' \
+  -H "Mcp-Session-Id: $SESSION_ID" -H 'Mcp-Protocol-Version: 2025-03-26' \
+  --data '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+curl -sS -N "$MCP_URL" -H "Authorization: Bearer $(cat "$TOKEN_FILE")" \
+  -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' \
+  -H "Mcp-Session-Id: $SESSION_ID" -H 'Mcp-Protocol-Version: 2025-03-26' \
+  --data '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+curl -sS -N "$MCP_URL" -H "Authorization: Bearer $(cat "$TOKEN_FILE")" \
+  -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' \
+  -H "Mcp-Session-Id: $SESSION_ID" -H 'Mcp-Protocol-Version: 2025-03-26' \
+  --data '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cluster_list_nodes","arguments":{}}}'
+curl -sS -X DELETE "$MCP_URL" -H "Authorization: Bearer $(cat "$TOKEN_FILE")" \
+  -H 'Accept: application/json, text/event-stream' -H "Mcp-Session-Id: $SESSION_ID"
+rm "$HEADERS"
+```
+
+Do not run with shell tracing, print the token or request verbose curl headers. Use SIGTERM on the
+temporary daemon's PID and wait for exit 0; confirm both test ports are free before removing its
+temporary directory. The checked flow returns 200, 202, 200 (including `cluster_list_nodes`), 200,
+then 200 on DELETE; subsequent use of the deleted session receives 404.
+
+### Gateway Validation
+
+Validated on Linux with system Node `24.24.0`, npm `11.21.3` and locked MCP SDK `1.30.0`:
+
+- `npm ci`, `npm run build`, `npm test`: 232 tests, 227 passed, five skipped, no failures.
+  Skips: Windows SMB helper, opt-in live SMB workflow, and three Pillow-dependent operations.
+- Curl on MCP `18092`, dashboard `17420`, proxy `18000`: initialize, initialized, 100 `tools/list`
+  requests (38 tools), harmless `cluster_list_nodes`, DELETE and stale-session rejection all passed.
+  The prefix proxy served the page, assets and summary API. Automated proxy coverage also receives
+  real audit events over SSE. SIGTERM exited 0 and released all test ports.
+- RSS from `/proc/<pid>/status`: 113068 KiB idle (110.4 MiB), peak 131892 KiB (128.8 MiB) during
+  `tools/list`, sampled every 2 ms over 340 samples. These are small TEST-NET inventory measurements,
+  not a memory cap or a sizing guarantee for real workloads, 16 sessions, transfers or a full audit log.
+- Linux prerequisite checks, POSIX wrapper syntax/help from another directory, and mocked preparation
+  check/install/idempotence passed. No real nodes were enrolled. No enrollment-helper code fix was
+  required. Approved portability fixes pin arXiv profiles to their existing CRLF content identities and
+  put image broker self-test state in a temporary directory instead of `/var/lib`.
+- Chromium 150 rendered the prefixed dashboard at desktop and mobile widths, with live SSE and loaded
+  assets; same-origin GET and EventSource omitted Origin. Firefox launch remains blocked by missing
+  host libraries. To enable local browser checks, an administrator can run
+  `sudo npm exec --yes --package=playwright -- playwright install-deps chromium firefox`.
+- The unchanged lockfile reports 11 production dependency advisories: six moderate, three high, two
+  critical. Automatic forced fixes upgraded Zod incompatibly; those dependency edits were restored
+  with user approval. Resolve advisories as a separate reviewed update before production exposure.
+
+### Real Node Enrollment
+
+Stop here for interactive enrollment. Run these commands yourself on the Vanta host; login/sudo
+passwords and disk-role decisions must stay in your terminal, never agent input or chat:
+
+```bash
+cd /srv/VantaMCPd # use your actual checkout, e.g. ~/VantaMCPd
+test -e cluster.config.local.json || cp cluster.config.example.json cluster.config.local.json
+chmod 600 cluster.config.local.json
+${EDITOR:-nano} cluster.config.local.json
+sh scripts/bootstrap.sh
+npm run discover -- --assign
+sh scripts/prepare-nodes.sh --check
+sh scripts/prepare-nodes.sh
+```
+
+Edit node names, real addresses, SSH user/key paths, roles and matching storage blocks first. Bootstrap
+already runs discovery with `--assign` after key/sudo setup; the explicit discover step above is safe
+to repeat. To preview preparation for just one enrolled node, add `--nodes NAME`. Stop before the
+final install command to review missing packages and storage targets. Back up an existing inventory
+instead of overwriting it, and stop/restart the daemon around inventory edits or discovery.
 
 ---
 
@@ -827,7 +1039,7 @@ Environment variables (see [.env.example](../.env.example)): `VANTA_CONFIG`, `VA
 
 ## MCP Client Integration
 
-VantaMCPd is a local stdio server. Any compatible client launches the same built entry point:
+VantaMCPd defaults to a local stdio server. Stdio clients launch the same built entry point:
 
 ```
 command: node
@@ -838,3 +1050,4 @@ env:     { "VANTA_CONFIG": "<repo>/cluster.config.local.json" }
 Exact current setup for VS Code/Copilot, Claude Code, Hermes Agent, OpenClaw, and generic clients is in
 [MCP client integration](Clients.md). Each stdio client launches its own process; use different
 `monitoring.port` values if more than one process must run concurrently.
+For remote or simultaneous clients, prefer [one authenticated HTTP daemon](Clients.md#remote-http-behind-an-authenticating-reverse-proxy).
