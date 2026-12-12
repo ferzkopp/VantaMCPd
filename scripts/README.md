@@ -21,6 +21,11 @@ These npm commands select the host implementation automatically:
 | `npm run prepare-nodes:check` | Report missing packages without installing |
 | `npm run prepare-nodes` | Install missing baseline packages on enrolled nodes |
 | `npm run sources:check` | Verify enabled host-side SMB sources; no write probe |
+| `npm run service:prepare` | Validate local HTTP service inputs and generate its private token/unit without sudo or SSH |
+| `npm run service:install` | Prepare, install and enable the Linux HTTP service, then start/restart it using sudo in your terminal |
+| `npm run service:start`, `service:stop`, `service:restart` | Control the installed Linux HTTP service |
+| `npm run service:status` | Show installed service status without changing it |
+| `npm run service:logs` | Read the last 50 journal entries; add `-- --follow` to follow updates |
 
 On Linux, a missing Node.js/OpenSSH prerequisite produces setup guidance, not an automatic host
 package installation. Windows retains the behavior of its PowerShell prerequisite helper. Setup is
@@ -56,6 +61,36 @@ Linux helpers reject unknown/action-inappropriate flags. Windows `-ResetHostKey`
 have Linux helper equivalents: use the documented manual host-key recovery and configure
 `privateKeyPath` in the inventory instead. Linux bootstrap enrolls and discovers only the selected
 nodes when `--nodes` is supplied.
+
+### HTTP Service
+
+After enrollment, use `npm run service:prepare` to validate and generate `.vanta/vantamcpd.service`,
+then `npm run service:install` to install/enable/start it. These are Linux systemd helpers; do not run
+them as root or use `sudo npm`. Preparation never invokes SSH or sudo. Install and control commands
+delegate only their privileged steps to sudo in the user's terminal. Run them yourself for password
+prompts; never supply a sudo password through an agent or chat.
+
+Preparation reads the checkout inventory by default, or `VANTA_CONFIG`, or `--config PATH` (highest
+priority). A missing requested inventory fails instead of falling back. It preserves any existing
+token and validates mode `0600` or stricter and nonempty contents. The default token path is
+`~/.config/vanta/http-token`; `VANTA_HTTP_TOKEN_FILE` or `--token-file PATH` can select another file.
+Token contents are never printed or included in the unit. It checks SSH key readability, not live
+connectivity or remote sudo. It does not configure mounts, enroll nodes or install node modules.
+
+Prepare/install accept `--config PATH`, `--token-file PATH`, `--unit-file PATH`, `--node PATH` and
+`--port PORT`. Paths containing control characters, `%` or `$` are rejected for systemd safety;
+ordinary paths with spaces are supported. The default runtime is `/usr/bin/node` if available,
+otherwise the invoking Node binary. `--port` changes only the loopback MCP port, not the dashboard.
+`service:logs -- --follow` follows journald; status and logs do not need an inventory or build.
+
+Install copies the unit to `/etc/systemd/system/vantamcpd.service`, reloads systemd, enables it at boot,
+and restarts it (also starting an inactive service). The user/group, HOME, checkout, inventory, token,
+known-hosts path, logs, downloads, temporary directory and writable source roots are derived from the
+invoking user and loaded configuration. It creates private host directories, but never creates or
+mounts configured SMB roots. For stricter filesystem isolation, put the inventory in a dedicated
+directory; atomic replacement requires its parent directory to be writable. See the
+[README walkthrough](../README.md#linux-http-service) and
+[host write paths](../docs/Reference.md#host-write-paths).
 
 SMB authentication on Linux is administrator-managed through a kernel CIFS mount. Configure
 `sources[].mountPath` and follow [Linux SMB setup](../docs/Sources.md#linux-host). Vanta checks the

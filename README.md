@@ -61,7 +61,7 @@ policies, and live installation state. See [Node modules](docs/Modules.md) for a
 
 ## Test coverage
 
-`npm test` builds the project and runs 232 automated tests covering schemas, security boundaries,
+`npm test` builds the project and runs 236 automated tests covering schemas, security boundaries,
 artifact integrity, module packaging and lifecycle, SSH/MCP transport, jobs, routing, and the monitoring
 dashboard. The current end-to-end matrix also calls every installed module through its public MCP API,
 one operation and explicit node at a time; internal module self-tests are not counted as integration coverage.
@@ -158,6 +158,9 @@ env:     { "VANTA_CONFIG": "<absolute-repo-path>/cluster.config.local.json" }
 
 The repository already includes [.vscode/mcp.json](.vscode/mcp.json) for VS Code. Exact configurations
 for Claude Code, Hermes Agent, OpenClaw, and generic MCP clients are in [MCP clients](docs/Clients.md).
+
+For a shared Linux HTTP daemon instead of a client-launched stdio process, follow
+[Linux HTTP service](#linux-http-service) below after enrolling and preparing the nodes.
 
 **6. Discover and install node modules from your agent:**
 
@@ -257,6 +260,80 @@ cp cluster.config.local.json "cluster.config.local.json.bak-$(date +%Y%m%d%H%M%S
 PowerShell users can use `Copy-Item` instead.
 
 Then ask your agent: *"Check the status of all cluster nodes"*.
+
+## Linux HTTP Service
+
+After Quickstart steps 1-4, the Linux host can run one systemd-managed HTTP daemon for all clients.
+Keep using the checkout's private `cluster.config.local.json`; no Windows inventory import is needed.
+During initial setup, set `defaults.autoDiscoverHardware` and `defaults.autoUpdateModules` to `false`
+so service restarts do not trigger discovery or module upgrades. Bootstrap already performs discovery;
+you can also run `npm run discover -- --assign` explicitly in your terminal.
+
+For logs alongside other hosting services, set `monitoring.logDir` to `/data/logs/vanta` in the
+inventory. Use a Vanta-specific subdirectory to isolate its audit retention. If needed, provision it
+once as an administrator for the normal user that will run Vanta:
+
+```bash
+sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0700 /data/logs/vanta
+```
+
+Run the helpers as that normal user, **not** with `sudo npm`:
+
+```bash
+cd ~/VantaMCPd
+npm run build
+npm run service:prepare
+npm run service:install
+npm run service:status
+```
+
+`service:prepare` validates the inventory and readable SSH key paths, creates required writable
+directories, creates a `0600` token at `~/.config/vanta/http-token` only if missing, and generates and
+validates `.vanta/vantamcpd.service`. It makes no SSH connections and does not start the daemon.
+Existing tokens are preserved; an empty or insecure token file is rejected rather than overwritten.
+No token contents are printed. The generated unit and private inventory remain gitignored.
+
+`service:install` repeats preparation, invokes sudo in **your terminal** to install the unit, enables
+boot startup, and starts or restarts `vantamcpd.service`. The daemon itself runs as your normal user,
+with `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=read-only`, private temporary files
+and a config-derived writable-path allowlist. It uses `/usr/bin/node` when available; the helper
+checks Node.js 20.11+ before installing anything. Re-running install preserves the token and applies
+updated paths/settings, but restarts active MCP sessions. Stop any stdio instance using the same
+dashboard port before starting the service.
+
+Routine commands:
+
+```bash
+npm run service:status
+npm run service:logs
+npm run service:logs -- --follow
+npm run service:restart
+npm run service:stop
+npm run service:start
+```
+
+The MCP listener is `http://127.0.0.1:8092/mcp`; the dashboard is `http://127.0.0.1:7420` unless its
+inventory port is changed. Audit events go to `monitoring.logDir`; startup diagnostics remain in
+journald. Check the MCP authentication boundary locally without displaying a token:
+
+```bash
+curl --silent --output /dev/null --write-out '%{http_code}\n' http://127.0.0.1:8092/mcp
+```
+
+Expect `401`, not `200`, without a bearer token. Optional overrides for prepare/install are `--config`,
+`--token-file`, `--unit-file`, `--node` and `--port`, for example:
+
+```bash
+npm run service:install -- --config /srv/vanta-config/cluster.config.json --node /usr/bin/node
+```
+
+HTTP remains bound to loopback regardless of those options. Do not bind a LAN address or open the
+daemon ports in the firewall. Once Traefik is configured with the Tailscale-only allowlist and
+forwardAuth, configure the Windows `vanta-http` client against the gateway URL. Until then, defer
+remote client testing; installing this service does not install a proxy or change routing.
+See [remote clients](docs/Clients.md#remote-http-behind-an-authenticating-reverse-proxy) and the
+[systemd/write-path reference](docs/Reference.md#linux-daemon-hardening), including the trade-off that
+atomic inventory updates require its whole parent directory to be writable inside the service.
 
 ---
 

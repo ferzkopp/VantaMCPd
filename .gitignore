@@ -16,4 +16,6 @@ known_hosts.json
 # The real inventory (hosts, users) stays local; cluster.config.example.json is the shareable template
 cluster.config.local.json
 cluster.config.json
+cluster.config.local.json~
+cluster.config.json~
 cluster.config.local.json.bak-*

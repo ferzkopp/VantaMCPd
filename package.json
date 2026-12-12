@@ -19,7 +19,14 @@
     "bootstrap": "node scripts/host-setup.mjs bootstrap",
     "prepare-nodes": "node scripts/host-setup.mjs prepare-nodes",
     "prepare-nodes:check": "node scripts/host-setup.mjs prepare-nodes --check",
-    "sources:check": "node scripts/host-setup.mjs sources --verify"
+    "sources:check": "node scripts/host-setup.mjs sources --verify",
+    "service:prepare": "node scripts/http-service.mjs prepare",
+    "service:install": "node scripts/http-service.mjs install",
+    "service:start": "node scripts/http-service.mjs start",
+    "service:stop": "node scripts/http-service.mjs stop",
+    "service:restart": "node scripts/http-service.mjs restart",
+    "service:status": "node scripts/http-service.mjs status",
+    "service:logs": "node scripts/http-service.mjs logs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.18.0",

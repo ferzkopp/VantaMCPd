@@ -851,6 +851,12 @@ Token-file modes `0600` and `0400` are accepted. Environment values take precede
 
 ## Linux Daemon Hardening
 
+For routine Linux setup, use `npm run service:prepare` and `npm run service:install` as the normal
+Vanta user. See the [README walkthrough](../README.md#linux-http-service) and
+[helper options](../scripts/README.md#http-service). The helper generates a host-specific unit and
+preserves the token across installs; install invokes sudo in your terminal, not in the daemon. The
+manual contract below remains useful when another provisioning system manages the service.
+
 Build before starting the service; `ExecStart` runs Node directly, not npm or a build/watch command.
 Run one daemon as the normal identity owning the inventory, token, SSH key and approved mounted shares.
 Example layout (replace `vanta` and paths with the actual account and checkout):
@@ -964,7 +970,7 @@ then 200 on DELETE; subsequent use of the deleted session receives 404.
 
 Validated on Linux with system Node `24.24.0`, npm `11.21.3` and locked MCP SDK `1.30.0`:
 
-- `npm ci`, `npm run build`, `npm test`: 232 tests, 227 passed, five skipped, no failures.
+- `npm ci`, `npm run build`, `npm test`: 236 tests, 231 passed, five skipped, no failures.
   Skips: Windows SMB helper, opt-in live SMB workflow, and three Pillow-dependent operations.
 - Curl on MCP `18092`, dashboard `17420`, proxy `18000`: initialize, initialized, 100 `tools/list`
   requests (38 tools), harmless `cluster_list_nodes`, DELETE and stale-session rejection all passed.
