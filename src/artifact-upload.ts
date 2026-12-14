@@ -21,6 +21,10 @@ type ArtifactCall = (args: Record<string, unknown>, node?: ResolvedNode) => Prom
 
 export async function withArtifactSession<T>(ctx: ToolContext, node: ResolvedNode | undefined, toolName: string,
   operation: (call: ArtifactCall) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!node && !ctx.config.artifacts?.enabled) {
+    throw new Error("Artifact storage is disabled: set artifacts.enabled to true in the cluster configuration, " +
+      "or pass target to name the node that hosts artifact-storage.");
+  }
   const storageNodes = ctx.config.nodes.filter((candidate) => candidate.storage);
   const selectedNode = node ?? (ctx.config.artifacts?.storageNode
     ? ctx.config.nodes.find((candidate) => candidate.name === ctx.config.artifacts.storageNode)
@@ -28,8 +32,17 @@ export async function withArtifactSession<T>(ctx: ToolContext, node: ResolvedNod
   if (typeof ctx.modules.withToolSession !== "function") {
     return operation((args, selected) => ctx.modules.callTool("artifact-storage", selected ?? selectedNode, toolName, args));
   }
-  return ctx.modules.withToolSession("artifact-storage", selectedNode, [toolName],
-    (call) => operation((args) => call(toolName, args)), signal);
+  try {
+    return await ctx.modules.withToolSession("artifact-storage", selectedNode, [toolName],
+      (call) => operation((args) => call(toolName, args)), signal);
+  } catch (err) {
+    // A configured storage node without the module otherwise surfaces as a bare receipt-read failure.
+    if (!node && selectedNode && (err as Error).message?.startsWith(`Module artifact-storage is not installed on ${selectedNode.name}:`)) {
+      throw new Error(`Artifact storage node ${selectedNode.name} has no artifact-storage installation; install artifact-storage ` +
+        `there, correct artifacts.storageNode, or pass target.`);
+    }
+    throw err;
+  }
 }
 
 export async function uploadLocalArtifact(ctx: ToolContext, options: ArtifactUploadOptions, signal?: AbortSignal) {

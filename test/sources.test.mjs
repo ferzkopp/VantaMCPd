@@ -221,7 +221,7 @@ test("artifact download checks chunks, whole checksum, limits, cancellation and 
   let corruptChunk = false;
   let corruptWhole = false;
   let calls = 0;
-  const ctx = { config: { nodes: [node] }, modules: { callTool: async (_module, selected, _tool, args) => {
+  const ctx = { config: { nodes: [node], artifacts: { enabled: true } }, modules: { callTool: async (_module, selected, _tool, args) => {
     calls++;
     if (args.operation === "info") return { ok: true, node: node.name, output: { id, bytes: payload.length, sha256: corruptWhole ? "0".repeat(64) : sha256 } };
     assert.equal(selected, node);
@@ -300,6 +300,17 @@ test("artifact transfers route directly to configured storage without cluster-wi
   await withArtifactSession(ctx, undefined, "artifact_fetch", (call) => call({ operation: "info" }));
   await withArtifactSession(ctx, explicit, "artifact_upload", (call) => call({ operation: "begin" }));
   assert.deepEqual(selected, [storage, explicit]);
+});
+
+test("artifact transfers without a target fail clearly when storage is disabled or not installed", async () => {
+  const storage = { name: "cluster2", storage: {} };
+  const missing = async (_module, node) => { throw new Error(`Module artifact-storage is not installed on ${node.name}: cat: No such file`); };
+  const ctx = { config: { nodes: [storage], artifacts: { enabled: false, storageNode: "cluster2" } }, modules: { withToolSession: missing } };
+  await assert.rejects(withArtifactSession(ctx, undefined, "artifact_upload", (call) => call({})), /Artifact storage is disabled/);
+  ctx.config.artifacts.enabled = true;
+  await assert.rejects(withArtifactSession(ctx, undefined, "artifact_upload", (call) => call({})),
+    /Artifact storage node cluster2 has no artifact-storage installation/);
+  await assert.rejects(withArtifactSession(ctx, storage, "artifact_upload", (call) => call({})), /is not installed on cluster2: cat/);
 });
 
 test("live SMB filename search -> artifact montage -> verified share export", {

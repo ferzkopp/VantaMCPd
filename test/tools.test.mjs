@@ -330,6 +330,7 @@ test("uploads a local file through artifact-storage with bounded verified chunks
   writeFileSync(localPath, payload);
   try {
     const { ctx, tools } = buildContext();
+    ctx.config.artifacts = { enabled: true };
     const calls = [];
     ctx.modules.callTool = async (moduleId, selectedNode, toolName, args) => {
       calls.push({ moduleId, selectedNode, toolName, args });
@@ -373,6 +374,7 @@ test("aborts an artifact upload when a chunk fails", async () => {
   writeFileSync(localPath, "content");
   try {
     const { ctx, tools } = buildContext();
+    ctx.config.artifacts = { enabled: true };
     const operations = [];
     ctx.modules.callTool = async (_moduleId, _selectedNode, _toolName, args) => {
       operations.push(args.operation);
