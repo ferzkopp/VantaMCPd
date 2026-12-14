@@ -1,0 +1,127 @@
+{
+  "image": {
+    "reference": "ghcr.io/ggml-org/llama.cpp@sha256:2df2797f8a1c8ecaad209d87e77d7747588eb5d23a2c1c9f0aced806d1b3b19b",
+    "tag": "server-cuda13-v1.1.1 (linux/amd64)",
+    "llamaCpp": "v1.1.1, build 12977, commit 1579b0254",
+    "cuda": "13.5.0"
+  },
+  "profiles": {
+    "qwen3.5-9b-q8_0": {
+      "label": "Qwen3.5-9B Q8_0 with MTP speculative decoding",
+      "license": "Apache-2.0",
+      "repository": "unsloth/Qwen3.5-9B-MTP-GGUF",
+      "revision": "9716a636ee4bddc3fed678220b7a33dd2a4160ae",
+      "model": {
+        "name": "Qwen3.5-9B-Q8_0.gguf",
+        "bytes": 9786061152,
+        "sha256": "107125cda29dc42d62f5ba8ffac8817d21a9d7bd06c1b35860491a00a170ad4e"
+      },
+      "projector": {
+        "name": "mmproj-F16.gguf",
+        "bytes": 918165984,
+        "sha256": "5a40d1f771686432172a4981018a0d30d03a5aaf5793a5badd5416573362a232"
+      },
+      "chatTemplate": {
+        "source": "embedded GGUF Jinja template (--jinja)",
+        "thinkingKwarg": "enable_thinking",
+        "reasoningOutput": "reasoning_content"
+      },
+      "speculative": [
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2"
+      ],
+      "image": {
+        "maxTokens": 4096,
+        "pixelsPerToken": 1024
+      },
+      "vram": {
+        "baseMb": 10030,
+        "kvMbPer1kTokens": 37.4,
+        "slotMb": 40,
+        "source": "peak measured on an RTX A4000: 10327 MiB at 8K, 11215 at 32K, 12411 at 64K; 4 slots add 118 MiB"
+      }
+    },
+    "qwen3.5-9b-q6_k": {
+      "label": "Qwen3.5-9B Q6_K with MTP speculative decoding",
+      "license": "Apache-2.0",
+      "repository": "unsloth/Qwen3.5-9B-MTP-GGUF",
+      "revision": "9716a636ee4bddc3fed678220b7a33dd2a4160ae",
+      "model": {
+        "name": "Qwen3.5-9B-Q6_K.gguf",
+        "bytes": 7684551008,
+        "sha256": "8ae8fd04e30c5a4af3ef72654729fb0d7f33615cac1ba335dd88084a56287934"
+      },
+      "projector": {
+        "name": "mmproj-F16.gguf",
+        "bytes": 918165984,
+        "sha256": "5a40d1f771686432172a4981018a0d30d03a5aaf5793a5badd5416573362a232"
+      },
+      "chatTemplate": {
+        "source": "embedded GGUF Jinja template (--jinja)",
+        "thinkingKwarg": "enable_thinking",
+        "reasoningOutput": "reasoning_content"
+      },
+      "speculative": [
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2"
+      ],
+      "image": {
+        "maxTokens": 4096,
+        "pixelsPerToken": 1024
+      },
+      "vram": {
+        "baseMb": 8275,
+        "kvMbPer1kTokens": 37.2,
+        "slotMb": 40,
+        "source": "peak measured on an RTX A4000: 8571 MiB at 8K, 10655 at 64K"
+      }
+    },
+    "gemma-4-12b-q4_k_m": {
+      "label": "Gemma 4 12B instruction-tuned Q4_K_M with MTP draft model",
+      "license": "Apache-2.0",
+      "repository": "unsloth/gemma-4-12b-it-GGUF",
+      "revision": "fc034cfff751157913579611efad8462ac1be606",
+      "model": {
+        "name": "gemma-4-12b-it-Q4_K_M.gguf",
+        "bytes": 7121861440,
+        "sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42"
+      },
+      "projector": {
+        "name": "mmproj-F16.gguf",
+        "bytes": 175115840,
+        "sha256": "91f086971e56d7a7d8d39e271873fccdb49541bd259d6e02c401a4f1cb7a219e"
+      },
+      "chatTemplate": {
+        "source": "embedded GGUF Jinja template (--jinja)",
+        "thinkingKwarg": "enable_thinking",
+        "reasoningOutput": "reasoning_content"
+      },
+      "speculative": [
+        "--spec-type",
+        "draft-mtp",
+        "--model-draft",
+        "/models/mtp-gemma-4-12b-it-Q8_0.gguf"
+      ],
+      "image": {
+        "maxTokens": 512,
+        "pixelsPerToken": 2304
+      },
+      "vram": {
+        "baseMb": 8520,
+        "kvMbPer1kTokens": 17.0,
+        "slotMb": 40,
+        "source": "peak measured on an RTX A4000: 9607 MiB at 64K with the MTP draft; 17 MiB per 1K tokens measured without it"
+      },
+      "draft": {
+        "name": "mtp-gemma-4-12b-it-Q8_0.gguf",
+        "remotePath": "MTP/mtp-gemma-4-12b-it-Q8_0.gguf",
+        "bytes": 465109248,
+        "sha256": "145db9094bc0f85f1701e255a2ed216dcc9800fc8bc8631ad00905b456bd451b"
+      }
+    }
+  }
+}

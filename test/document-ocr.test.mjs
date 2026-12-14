@@ -63,6 +63,7 @@ with tempfile.TemporaryDirectory() as state:
     server.reserve = lambda root, producer, size: reservations.append((producer, size)) or 'reservation'
     server.release = lambda *args: reservations.append('released')
     server.publish_reserved = lambda root, rid, producer, items, days: [{'id': 'b' * 32}]
+    server.free_vram_mb = lambda: 8000
     def container(argv, **kwargs):
         assert '--network=none' in argv and 'nvidia.com/gpu=all' in argv
         assert '--cgroup-manager=cgroupfs' in argv
@@ -76,6 +77,31 @@ with tempfile.TemporaryDirectory() as state:
     assert value['pageCount'] == 1 and value['artifact']['id'] == 'b' * 32
     assert reservations == [('document-ocr', server.MAX_RESULT)]
     assert not os.listdir(os.path.join(state, 'calls'))`);
+});
+
+test("document-ocr fails clearly when a resident GPU service leaves too little VRAM", () => {
+  run(`import json, os, tempfile, types, server
+with tempfile.TemporaryDirectory() as state:
+    server.STATE = state
+    server.ARTIFACT_ROOT = state
+    server.GPU_BUDGET_DIR = os.path.join(state, 'gpu')
+    os.mkdir(server.GPU_BUDGET_DIR)
+    with open(os.path.join(server.GPU_BUDGET_DIR, 'vision-inference.json'), 'w') as handle:
+        json.dump({'module': 'vision-inference', 'residentVramMb': 14900}, handle)
+    with open(os.path.join(server.GPU_BUDGET_DIR, 'broken.json'), 'w') as handle:
+        handle.write('{')
+    server.fcntl = types.SimpleNamespace(LOCK_EX=1, LOCK_NB=4, flock=lambda *args: None)
+    server.available = lambda root: True
+    server.free_vram_mb = lambda: 900
+    started = []
+    server.copy_verified = lambda *args: started.append('copied')
+    try: server.extract({'artifactId': 'a' * 32, 'pages': [], 'language': 'auto', 'outputMode': 'inline', 'retentionDays': 7})
+    except ValueError as error:
+        assert str(error) == 'not enough free VRAM for OCR: 900 MiB free, about 2048 MiB needed; vision-inference holds 14900 MiB', error
+    else: raise AssertionError('OCR started without enough VRAM')
+    assert started == []
+    server.free_vram_mb = lambda: None
+    server.check_vram()`);
 });
 
 test("document-ocr releases artifact quota and workspace when a worker times out", () => {

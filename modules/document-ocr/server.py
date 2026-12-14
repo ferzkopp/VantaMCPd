@@ -16,10 +16,14 @@ try:
 except ImportError:
     fcntl = None
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 IMAGE = "localhost/vantamcpd-document-ocr:0.1.0"
 STATE = "/var/lib/vantamcpd-document-ocr"
 MODEL_DIR = os.path.join(STATE, "models")
+# Advisory files that resident GPU services such as vision-inference publish; missing files are normal.
+GPU_BUDGET_DIR = "/var/lib/vantamcpd/gpu"
+# Peak measured on an 8 MP page was about 1.25 GB; the margin covers larger pages and CUDA context growth.
+OCR_VRAM_MB = 2048
 if hasattr(os, "getuid"):
     os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 ARTIFACT_ROOT = os.environ.get("VANTA_ARTIFACT_ROOT")
@@ -116,6 +120,46 @@ def worker_failure(work: str, returncode: int, diagnostics: bytes) -> str:
     return f"OCR worker failed (exit {returncode}): " + (lines[-1] if lines else "no diagnostic output")
 
 
+def gpu_residents() -> list[dict[str, Any]]:
+    """Resident GPU services from the advisory budget files; unreadable entries are skipped."""
+    residents = []
+    try:
+        names = sorted(os.listdir(GPU_BUDGET_DIR))
+    except OSError:
+        return residents
+    for name in names:
+        path = os.path.join(GPU_BUDGET_DIR, name)
+        if not name.endswith(".json") or os.path.islink(path) or not os.path.isfile(path) or os.path.getsize(path) > 4096:
+            continue
+        try:
+            with open(path, encoding="utf-8") as handle:
+                entry = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get("module"), str) and isinstance(entry.get("residentVramMb"), int):
+            residents.append({"module": entry["module"][:64], "residentVramMb": entry["residentVramMb"]})
+    return residents
+
+
+def free_vram_mb() -> int | None:
+    try:
+        output = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15, check=True).stdout
+        return int(output.splitlines()[0].strip())
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+
+
+def check_vram() -> None:
+    """Fail clearly instead of letting the worker run out of GPU memory next to a resident model."""
+    free = free_vram_mb()
+    if free is None or free >= OCR_VRAM_MB:
+        return
+    residents = ", ".join(f"{item['module']} holds {item['residentVramMb']} MiB" for item in gpu_residents())
+    raise ValueError(f"not enough free VRAM for OCR: {free} MiB free, about {OCR_VRAM_MB} MiB needed"
+                     + (f"; {residents}" if residents else "; another GPU workload is using the card"))
+
+
 def extract(arguments: dict[str, Any], background: bool = False) -> dict[str, Any]:
     if fcntl is None:
         raise RuntimeError("document-ocr requires Linux advisory locks")
@@ -127,6 +171,7 @@ def extract(arguments: dict[str, Any], background: bool = False) -> dict[str, An
             fcntl.flock(gpu_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             raise ValueError("document-ocr is already using this GPU; retry shortly") from error
+        check_vram()
         with tempfile.TemporaryDirectory(prefix="ocr-", dir=os.path.join(STATE, "calls")) as call_dir:
             inputs = os.path.join(call_dir, "inputs")
             work = os.path.join(call_dir, "work")
@@ -218,7 +263,9 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
             background = isinstance(meta, dict) and meta.get("vantamcpd/execution") == "background"
             value = ({"model": "PP-OCRv5-mobile", "formats": ["pdf", "png", "jpeg", "webp"],
                       "maxPages": 20, "maxPixelsPerPage": 16_000_000, "maxInputBytes": MAX_INPUT,
-                      "artifactAvailable": available(ARTIFACT_ROOT)} if name == "ocr_environment" else extract(arguments, background))
+                      "artifactAvailable": available(ARTIFACT_ROOT), "vramNeededMb": OCR_VRAM_MB,
+                      "freeVramMb": free_vram_mb(), "gpuResidents": gpu_residents()}
+                     if name == "ocr_environment" else extract(arguments, background))
             text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
             result = {"content": [{"type": "text", "text": text}], "structuredContent": value}
         else:

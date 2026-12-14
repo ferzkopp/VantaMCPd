@@ -29,6 +29,7 @@ data lifecycle, and troubleshooting instructions.
 | `python-compute` | Sandboxed Python calculation, analysis, and rendered artifacts | Replicated service | [Python Compute](../modules/python-compute/PythonCompute.md) |
 | `image-processing` | Isolated raster inspection, editing, composition, conversion, and comparison | Replicated service | [Image Processing](../modules/image-processing/ImageProcessing.md) |
 | `image-render` | Sandboxed POV-Ray 3.7 rendering with artifact references, background renders, a local manual and examples, CC0 starter assets, and on-demand Poly Haven HDRIs, textures and models | Replicated service | [Image Render](../modules/image-render/ImageRender.md) |
+| `vision-inference` | Resident CUDA vision-language model for image questions through MCP and an authenticated OpenAI-compatible LAN endpoint | Replicated service | [Vision Inference](../modules/vision-inference/VisionInference.md) |
 
 ### Management Tools
 
@@ -259,7 +260,7 @@ A module may also publish a display-only installation report at
 `updatedAt` timestamp, up to eight short `summary` labels and optional `details`. The receipt scan reads
 it for installed modules only and ignores malformed reports. Summaries appear under **Installations** in
 the dashboard's module dialog and as `nodes[].report` in `cluster_list_modules`. `image-render` uses this
-for its `render_benchmark` result.
+for its `render_benchmark` result; `vision-inference` reports its endpoint, resident VRAM, and warm-up speed.
 
 ## Deployment and Routing
 

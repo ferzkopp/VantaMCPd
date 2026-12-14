@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 2,
+  "id": "vision-inference",
+  "name": "Vision Inference",
+  "version": "0.1.0",
+  "description": "Serve a pinned vision-language model (Qwen3.5-9B by default) with llama.cpp on a CUDA GPU: answer questions about image artifacts through MCP and expose an authenticated OpenAI-compatible endpoint for a gateway.",
+  "capabilities": [
+    "describe and answer questions about images and screenshots",
+    "read charts, diagrams, tables and documents in images",
+    "compare several images and explain their differences",
+    "extract values from a chart image into CSV or JSON",
+    "serve an OpenAI-compatible vision model endpoint for a gateway"
+  ],
+  "entrypoint": ["python3", "server.py"],
+  "sharedFiles": ["artifact_protocol.py"],
+  "compatibility": {
+    "os": ["debian"],
+    "architectures": ["amd64"],
+    "minCores": 4,
+    "minRamMb": 12288,
+    "minDiskMb": 30720,
+    "requiredCommands": ["bash", "python3", "podman", "slirp4netns", "nvidia-smi", "systemctl"],
+    "accelerators": [{"kind": "gpu", "vendor": "nvidia", "minMemoryMb": 12288, "runtime": "cuda"}]
+  },
+  "packages": {"apt": ["nftables"]},
+  "lifecycle": {"install": "install.sh", "uninstall": "uninstall.sh", "execution": {"mode": "job", "timeoutMs": 7200000}},
+  "artifactAccess": {"read": true, "write": true},
+  "installOptions": {
+    "profile": {
+      "type": "string",
+      "description": "Pinned model profile: Qwen3.5-9B Q8_0 or Q6_K with MTP speculative decoding, or Gemma 4 12B Q4_K_M. Each pins a Hugging Face revision and file SHA-256 hashes.",
+      "values": ["qwen3.5-9b-q8_0", "qwen3.5-9b-q6_k", "gemma-4-12b-q4_k_m"],
+      "default": "qwen3.5-9b-q8_0"
+    },
+    "contextTokens": {
+      "type": "integer",
+      "description": "Total context shared by the parallel slots. The installer lowers it in 4K steps when the profile would exceed maxVramMb.",
+      "minimum": 8192,
+      "maximum": 262144,
+      "default": 65536
+    },
+    "maxVramMb": {
+      "type": "integer",
+      "description": "Highest VRAM the model may keep resident. Leave room for other GPU modules: document-ocr needs up to 2 GB.",
+      "minimum": 4096,
+      "maximum": 81920,
+      "default": 12800
+    },
+    "listen": {
+      "type": "string",
+      "description": "loopback serves only this node; lan also listens on the node's primary LAN address, restricted to allowedSources by an nftables table.",
+      "values": ["loopback", "lan"],
+      "default": "loopback"
+    },
+    "port": {
+      "type": "integer",
+      "description": "TCP port of the OpenAI-compatible endpoint.",
+      "minimum": 1024,
+      "maximum": 65535,
+      "default": 8100
+    },
+    "allowedSources": {
+      "type": "string-list",
+      "description": "IPv4 CIDRs allowed to reach the LAN listener, for example [\"192.168.42.14/32\"]. Required when listen is lan.",
+      "minItems": 1,
+      "maxItems": 8,
+      "itemPattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(?:3[0-2]|[12]?[0-9])$"
+    },
+    "parallelSlots": {
+      "type": "integer",
+      "description": "Requests the model serves at once; each slot gets an equal share of contextTokens.",
+      "minimum": 1,
+      "maximum": 4,
+      "default": 1
+    },
+    "thinkingDefault": {
+      "type": "string",
+      "description": "Whether the model reasons before answering unless a request overrides it.",
+      "values": ["off", "on"],
+      "default": "off"
+    },
+    "keepModels": {
+      "type": "string",
+      "description": "yes keeps the downloaded model files when the module is uninstalled, so a reinstall skips the download.",
+      "values": ["no", "yes"],
+      "default": "no"
+    }
+  },
+  "deployment": {"mode": "replicated", "routing": "round-robin"},
+  "runtime": {"mode": "service", "systemdUnit": "vision-inference.service"},
+  "background": {"tools": {"vision_ask": "optional"}, "maxTimeoutMs": 1200000, "minFreeMemoryMb": 512},
+  "limits": {"startupMs": 15000, "callMs": 180000, "maxInputBytes": 100000, "maxOutputBytes": 1000000}
+}

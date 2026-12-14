@@ -1,0 +1,51 @@
+[Unit]
+Description=VantaMCPd Vision Inference supervisor (llama-server in rootless Podman)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vantamcpd-vision
+Group=vantamcpd-vision
+EnvironmentFile=/etc/vantamcpd/vision-inference.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=HOME=/var/lib/vantamcpd-vision
+Environment=XDG_RUNTIME_DIR=/run/vantamcpd-vision/podman
+WorkingDirectory=/var/lib/vantamcpd-vision
+ExecStart=/usr/bin/python3 /opt/vantamcpd/modules/vision-inference/current/service.py
+Restart=on-failure
+RestartSec=10s
+RuntimeDirectory=vantamcpd-vision
+RuntimeDirectoryMode=0755
+UMask=0077
+ReadWritePaths=/var/lib/vantamcpd-vision
+# The dashboard report and the advisory GPU budget file; the leading '-' tolerates their absence.
+ReadWritePaths=-/var/lib/vantamcpd/module-reports/vision-inference
+ReadWritePaths=-/var/lib/vantamcpd/gpu/vision-inference.json
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectClock=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Rootless Podman creates user namespaces, keeps capabilities inside them, sets the container hostname,
+# mounts a fresh /proc and reaches /dev/nvidia* through CDI. The kernel refuses that /proc mount when
+# systemd has hidden parts of /proc, so CapabilityBoundingSet=, RestrictNamespaces=, ProtectHostname=,
+# ProtectKernelLogs=, ProtectKernelTunables=, PrivateDevices= and SystemCallFilter= stay unset. The
+# container itself runs with --network=none, --cap-drop=all and no-new-privileges.
+
+# llama-server keeps its weights in VRAM; host memory covers the supervisor, Podman and image decoding.
+MemoryHigh=5G
+MemoryMax=6G
+TasksMax=512
+TimeoutStopSec=45s
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

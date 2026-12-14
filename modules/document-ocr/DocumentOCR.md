@@ -40,7 +40,11 @@ through `cluster_list_module_tools`. To process a local PDF, upload its bytes wi
 Use `execution: "background"` for multi-page PDFs. Immediate calls have a 125-second worker limit;
 background calls have a 900-second limit. A call starts a new container and loads the model, so small
 images incur cold-start cost. One call per installation holds the local GPU lock; concurrent requests
-fail fast rather than oversubscribing the card. Other GPU modules are not covered by this lock.
+fail fast rather than oversubscribing the card. Other GPU modules are not covered by this lock, but
+before each call OCR checks that about 2 GB of VRAM is free and otherwise fails with a clear error
+instead of running out of GPU memory. A resident [vision-inference](../vision-inference/VisionInference.md)
+service keeps its model in VRAM permanently; with the default profile it leaves about 3.5 GB free on a
+16 GB card, enough for OCR, which peaked at 1.25 GB on an 8-megapixel page.
 `language: "auto"` uses PP-OCRv5 mobile recognition; `language: "en"` uses the English PP-OCRv4
 mobile recognition model. Both are loaded at install time for offline calls.
 
@@ -170,7 +174,7 @@ the pixel corners of its position on the page:
 
 | Tool | Result |
 | --- | --- |
-| `ocr_environment` | Model, file formats, effective limits, and artifact availability |
+| `ocr_environment` | Model, file formats, effective limits, artifact availability, free VRAM, and resident GPU services |
 | `ocr_extract` | Page text, numbered lines with confidence and image-coordinate polygons, or a JSON artifact |
 
 Inputs must be immutable artifact IDs and are SHA-256 verified before staging. PDFs are limited to
@@ -196,7 +200,12 @@ are pinned in `Containerfile`; review their upstream licenses before redistribut
 - `CUDA inference is unavailable`: check `cluster_gpu` readiness and test CDI access on the target.
 - `Illegal instruction` or exit code 132 during model warmup: check AVX, AVX2, and FMA in the guest;
   a generic QEMU CPU can hide features supported by the physical host.
-- `already using this GPU`: wait for the active OCR call. Cross-module GPU work can still exhaust VRAM.
+- `already using this GPU`: wait for the active OCR call.
+- `not enough free VRAM for OCR`: another GPU workload holds the card. The message names resident
+  services that publish an advisory file under `/var/lib/vantamcpd/gpu/`, for example
+  `vision-inference holds 12274 MiB`. Check `vision_environment` and reinstall vision-inference with a
+  lower `maxVramMb` or `contextTokens`, or a smaller profile, to leave at least 2 GB free. When
+  `nvidia-smi` cannot report free memory, OCR skips this check and behaves as before.
 - `OCR failed: <reason>`: the worker rejected the input or failed while processing it, for example
   `OCR failed: requested page is outside the PDF`. `OCR worker failed (exit N): <last log line>` means the
   container exited before the worker could record a reason; exit 137 is reported as a memory-limit kill.

@@ -55,13 +55,14 @@ module on compatible nodes, then invoke its tools according to the module's depl
 | **Image Processing** (`image-processing`) | Isolated raster inspection, editing, composition, conversion, and visual comparison with inline or artifact transport | Replicated; isolated service broker; durable installation job | Debian/Ubuntu; `armhf`, `arm64`, or `amd64`; 768 MB RAM; 512 MB root disk; ImageMagick and/or Pillow | [Image Processing](modules/image-processing/ImageProcessing.md) |
 | **Image Render** (`image-render`) | Sandboxed POV-Ray 3.7 ray tracing to PNG with staged artifact references, background renders, and a local searchable manual, example scenes, include declarations, and CC0 HDRI and texture assets | Replicated; isolated service broker; durable installation job; optional background renders | Debian/Ubuntu; `armhf`, `arm64`, or `amd64`; 900 MB RAM; 768 MB root disk; POV-Ray and bubblewrap | [Image Render](modules/image-render/ImageRender.md) |
 | **Document OCR** (`document-ocr`) | CUDA-assisted extraction of page-referenced text, confidence, and coordinates from image and scanned-PDF artifacts | Replicated; on-demand CUDA container; durable installation job | Debian 13 `amd64`; 2 cores; 8 GiB RAM; 12 GiB root disk; NVIDIA CUDA GPU with 8 GiB VRAM; rootless Podman | [Document OCR](modules/document-ocr/DocumentOCR.md) |
+| **Vision Inference** (`vision-inference`) | Pinned Qwen3.5-9B vision-language model in llama.cpp: describes screenshots, reads charts, tables and forms, compares images, and serves an authenticated OpenAI-compatible endpoint for a gateway | Replicated; isolated CUDA service with a resident model; durable installation job; optional background calls | Debian `amd64`; 4 cores; 12 GiB RAM; 30 GiB root disk; NVIDIA CUDA GPU with 12 GiB VRAM; rootless Podman | [Vision Inference](modules/vision-inference/VisionInference.md) |
 
 Use `cluster_list_modules` to see packaged versions, install options, compatibility, deployment
 policies, and live installation state. See [Node modules](docs/Modules.md) for architecture and lifecycle details.
 
 ## Test coverage
 
-`npm test` builds the project and runs 236 automated tests covering schemas, security boundaries,
+`npm test` builds the project and runs 246 automated tests covering schemas, security boundaries,
 artifact integrity, module packaging and lifecycle, SSH/MCP transport, jobs, routing, and the monitoring
 dashboard. The current end-to-end matrix also calls every installed module through its public MCP API,
 one operation and explicit node at a time; internal module self-tests are not counted as integration coverage.
@@ -74,6 +75,7 @@ one operation and explicit node at a time; internal module self-tests are not co
 | Image Processing | All five tools, 23 edits, three composition modes, four encoders, and both comparison modes on ARM/ImageMagick 6 and `amd64`/ImageMagick 7, including Pillow fallbacks |
 | Python Compute | Environment discovery plus successful, artifact-producing, error, and timeout executions on ARM/Python 3.11 and `amd64`/Python 3.13; Pyright checker schema and diagnostic normalization are covered locally |
 | Text Tools | All 113 operation variants on both ARM and `amd64`, including artifact-backed CSV workflows and command wrappers |
+| Vision Inference | All three tools, background and artifact output, multi-image and downscaled requests, the authenticated LAN endpoint with streaming from the allowed gateway host, nftables rejection of other hosts, coexistence with `document-ocr`, reboot recovery, profile switching, and uninstall/reinstall on `amd64`/RTX A4000 |
 
 ## Quickstart
 
@@ -205,6 +207,9 @@ For a shared Linux HTTP daemon instead of a client-launched stdio process, follo
 >
 > Check whether document-ocr is compatible with gpu-worker, install it there, then extract the text
 > from an uploaded scanned PDF.
+>
+> Install vision-inference on gpu-worker, upload a screenshot as an artifact, and ask it which dialog is
+> open and what it says.
 
 Module installation requires approval and explicit target nodes or tags. See [Node modules](docs/Modules.md)
 for deployment, routing, durable jobs, and update behavior, the
@@ -219,7 +224,9 @@ sandbox behavior, and returning rendered content. The
 [Image Processing quickstart](modules/image-processing/ImageProcessing.md#quickstart) covers raster
 formats, inline and artifact transport, ordered edit pipelines, and image-specific isolation. The
 [Document OCR guide](modules/document-ocr/DocumentOCR.md) covers artifact inputs, page selection,
-background extraction, CUDA isolation, and structured OCR results.
+background extraction, CUDA isolation, and structured OCR results. The
+[Vision Inference guide](modules/vision-inference/VisionInference.md) covers model profiles, image
+questions, GPU coexistence, and connecting an LLM gateway to its OpenAI-compatible endpoint.
 
 **Python Compute image example:**
 
